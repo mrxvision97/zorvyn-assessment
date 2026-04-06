@@ -1,0 +1,576 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Finance Data Processing API",
+    "description": "Role-based finance dashboard backend with JWT auth, CRUD records, and summary analytics.\n\n## Roles\n| Role | Permissions |\n|------|-------------|\n| **viewer** | Read records, view dashboard summary |\n| **analyst** | All viewer permissions + category breakdowns + monthly trends |\n| **admin** | Full access — manage users, create/edit/delete records |\n\n## Authentication\nThis API uses Bearer token (JWT). To authenticate:\n1. Call `POST /auth/login` with your username and password\n2. Copy the `access_token` from the response\n3. Click **Authorize** above and paste the token\n",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/": {
+      "get": {
+        "tags": ["health"],
+        "summary": "Health Check",
+        "operationId": "root",
+        "responses": {
+          "200": {
+            "description": "API is running",
+            "content": {
+              "application/json": {
+                "example": { "status": "ok", "docs": "/docs" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/login": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Login",
+        "description": "Returns a JWT bearer token. Rate limited to **10 requests/minute** per IP.",
+        "operationId": "login",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": ["username", "password"],
+                "properties": {
+                  "username": { "type": "string", "example": "admin" },
+                  "password": { "type": "string", "example": "admin123" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful login",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Token" },
+                "example": {
+                  "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+                  "token_type": "bearer"
+                }
+              }
+            }
+          },
+          "401": { "description": "Incorrect username or password" },
+          "429": { "description": "Rate limit exceeded — too many login attempts" }
+        }
+      }
+    },
+    "/users/me": {
+      "get": {
+        "tags": ["users"],
+        "summary": "Get My Profile",
+        "description": "Returns the currently authenticated user's profile. Available to all roles.",
+        "operationId": "get_me",
+        "security": [{ "BearerAuth": [] }],
+        "responses": {
+          "200": {
+            "description": "Current user profile",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/UserOut" }
+              }
+            }
+          },
+          "401": { "description": "Not authenticated" }
+        }
+      }
+    },
+    "/users/": {
+      "get": {
+        "tags": ["users"],
+        "summary": "List All Users",
+        "description": "Returns all users (active and inactive). **Admin only.**",
+        "operationId": "list_users",
+        "security": [{ "BearerAuth": [] }],
+        "responses": {
+          "200": {
+            "description": "List of users",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/UserOut" }
+                }
+              }
+            }
+          },
+          "403": { "description": "Admin access required" }
+        }
+      },
+      "post": {
+        "tags": ["users"],
+        "summary": "Create User",
+        "description": "Creates a new user with a given role. **Admin only.**",
+        "operationId": "create_user",
+        "security": [{ "BearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/UserCreate" },
+              "example": {
+                "email": "john@example.com",
+                "username": "john",
+                "password": "secret123",
+                "role": "analyst"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "User created",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/UserOut" }
+              }
+            }
+          },
+          "409": { "description": "Email or username already taken" },
+          "422": { "description": "Validation error (e.g. invalid role)" }
+        }
+      }
+    },
+    "/users/{user_id}": {
+      "get": {
+        "tags": ["users"],
+        "summary": "Get User by ID",
+        "description": "**Admin only.**",
+        "operationId": "get_user",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          { "name": "user_id", "in": "path", "required": true, "schema": { "type": "integer" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "User found",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/UserOut" } }
+            }
+          },
+          "404": { "description": "User not found" }
+        }
+      },
+      "put": {
+        "tags": ["users"],
+        "summary": "Update User",
+        "description": "Partially update a user's email, username, role, or active status. **Admin only.**",
+        "operationId": "update_user",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          { "name": "user_id", "in": "path", "required": true, "schema": { "type": "integer" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/UserUpdate" },
+              "example": { "role": "analyst", "is_active": true }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "User updated",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/UserOut" } }
+            }
+          },
+          "404": { "description": "User not found" }
+        }
+      },
+      "delete": {
+        "tags": ["users"],
+        "summary": "Delete User",
+        "description": "Permanently deletes a user. **Admin only.**",
+        "operationId": "delete_user",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          { "name": "user_id", "in": "path", "required": true, "schema": { "type": "integer" } }
+        ],
+        "responses": {
+          "204": { "description": "User deleted" },
+          "404": { "description": "User not found" }
+        }
+      }
+    },
+    "/records/": {
+      "get": {
+        "tags": ["records"],
+        "summary": "List Records",
+        "description": "Returns paginated financial records with optional filters. **All roles.**",
+        "operationId": "list_records",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          { "name": "skip", "in": "query", "schema": { "type": "integer", "default": 0 }, "description": "Number of records to skip" },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "default": 20, "maximum": 100 }, "description": "Max records to return" },
+          { "name": "type", "in": "query", "schema": { "type": "string", "enum": ["income", "expense"] }, "description": "Filter by type" },
+          { "name": "category", "in": "query", "schema": { "type": "string" }, "description": "Filter by category (exact match)" },
+          { "name": "date_from", "in": "query", "schema": { "type": "string", "format": "date-time" }, "description": "Start of date range" },
+          { "name": "date_to", "in": "query", "schema": { "type": "string", "format": "date-time" }, "description": "End of date range" },
+          { "name": "search", "in": "query", "schema": { "type": "string" }, "description": "Search across category and notes (case-insensitive)" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated records",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PaginatedRecords" }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["records"],
+        "summary": "Create Record",
+        "description": "Creates a new financial record. **Admin only.**",
+        "operationId": "create_record",
+        "security": [{ "BearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/RecordCreate" },
+              "example": {
+                "amount": 5000.00,
+                "type": "income",
+                "category": "salary",
+                "date": "2024-03-01T00:00:00",
+                "notes": "March salary payment"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Record created",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/RecordOut" } }
+            }
+          },
+          "403": { "description": "Admin access required" },
+          "422": { "description": "Validation error (e.g. negative amount, invalid type)" }
+        }
+      }
+    },
+    "/records/{record_id}": {
+      "get": {
+        "tags": ["records"],
+        "summary": "Get Record",
+        "description": "Fetch a single record by ID. Returns 404 if the record has been soft-deleted. **All roles.**",
+        "operationId": "get_record",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          { "name": "record_id", "in": "path", "required": true, "schema": { "type": "integer" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Record found",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/RecordOut" } }
+            }
+          },
+          "404": { "description": "Record not found or deleted" }
+        }
+      },
+      "put": {
+        "tags": ["records"],
+        "summary": "Update Record",
+        "description": "Partially update a record. Only send fields you want to change. **Admin only.**",
+        "operationId": "update_record",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          { "name": "record_id", "in": "path", "required": true, "schema": { "type": "integer" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/RecordUpdate" },
+              "example": { "amount": 6000.00, "notes": "Updated amount after bonus" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Record updated",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/RecordOut" } }
+            }
+          },
+          "404": { "description": "Record not found" }
+        }
+      },
+      "delete": {
+        "tags": ["records"],
+        "summary": "Delete Record",
+        "description": "Soft deletes a record — the row is kept in the database with a `deleted_at` timestamp for auditing, but it no longer appears in any API responses. **Admin only.**",
+        "operationId": "delete_record",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          { "name": "record_id", "in": "path", "required": true, "schema": { "type": "integer" } }
+        ],
+        "responses": {
+          "204": { "description": "Record soft-deleted" },
+          "404": { "description": "Record not found" }
+        }
+      }
+    },
+    "/dashboard/summary": {
+      "get": {
+        "tags": ["dashboard"],
+        "summary": "Full Dashboard Summary",
+        "description": "Returns total income, total expenses, net balance, category totals, last 10 recent records, and monthly trends. **All roles.**",
+        "operationId": "get_summary",
+        "security": [{ "BearerAuth": [] }],
+        "responses": {
+          "200": {
+            "description": "Dashboard summary",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/DashboardSummary" },
+                "example": {
+                  "total_income": 15000.00,
+                  "total_expenses": 4200.00,
+                  "net_balance": 10800.00,
+                  "category_totals": [
+                    { "category": "rent", "total": 1500.00 },
+                    { "category": "salary", "total": 15000.00 }
+                  ],
+                  "recent_activity": [
+                    { "id": 1, "amount": 5000.00, "type": "income", "category": "salary", "date": "2024-03-01T00:00:00", "notes": "March salary" }
+                  ],
+                  "monthly_trends": [
+                    { "month": "2024-02", "income": 5000.00, "expense": 1200.00, "net": 3800.00 },
+                    { "month": "2024-03", "income": 10000.00, "expense": 3000.00, "net": 7000.00 }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/dashboard/summary/categories": {
+      "get": {
+        "tags": ["dashboard"],
+        "summary": "Category Breakdown",
+        "description": "Returns totals grouped by category across all record types. **Analyst and Admin only.**",
+        "operationId": "get_category_breakdown",
+        "security": [{ "BearerAuth": [] }],
+        "responses": {
+          "200": {
+            "description": "Category totals",
+            "content": {
+              "application/json": {
+                "example": {
+                  "category_totals": [
+                    { "category": "groceries", "total": 850.00 },
+                    { "category": "rent", "total": 1500.00 },
+                    { "category": "salary", "total": 15000.00 }
+                  ]
+                }
+              }
+            }
+          },
+          "403": { "description": "Analyst or admin access required" }
+        }
+      }
+    },
+    "/dashboard/summary/trends": {
+      "get": {
+        "tags": ["dashboard"],
+        "summary": "Monthly Trends",
+        "description": "Returns income, expense, and net balance grouped by month (YYYY-MM). **Analyst and Admin only.**",
+        "operationId": "get_monthly_trends",
+        "security": [{ "BearerAuth": [] }],
+        "responses": {
+          "200": {
+            "description": "Monthly trends",
+            "content": {
+              "application/json": {
+                "example": {
+                  "monthly_trends": [
+                    { "month": "2024-01", "income": 5000.00, "expense": 1200.00, "net": 3800.00 },
+                    { "month": "2024-02", "income": 5000.00, "expense": 900.00, "net": 4100.00 }
+                  ]
+                }
+              }
+            }
+          },
+          "403": { "description": "Analyst or admin access required" }
+        }
+      }
+    },
+    "/dashboard/summary/recent": {
+      "get": {
+        "tags": ["dashboard"],
+        "summary": "Recent Activity",
+        "description": "Returns the last 10 financial records ordered by date. **All roles.**",
+        "operationId": "get_recent_activity",
+        "security": [{ "BearerAuth": [] }],
+        "responses": {
+          "200": {
+            "description": "Recent activity",
+            "content": {
+              "application/json": {
+                "example": {
+                  "recent_activity": [
+                    { "id": 5, "amount": 200.00, "type": "expense", "category": "groceries", "date": "2024-03-20T00:00:00", "notes": null }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "BearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Paste the token you received from POST /auth/login here"
+      }
+    },
+    "schemas": {
+      "Token": {
+        "type": "object",
+        "properties": {
+          "access_token": { "type": "string" },
+          "token_type": { "type": "string", "default": "bearer" }
+        }
+      },
+      "UserCreate": {
+        "type": "object",
+        "required": ["email", "username", "password"],
+        "properties": {
+          "email": { "type": "string", "format": "email" },
+          "username": { "type": "string" },
+          "password": { "type": "string" },
+          "role": { "type": "string", "enum": ["viewer", "analyst", "admin"], "default": "viewer" }
+        }
+      },
+      "UserUpdate": {
+        "type": "object",
+        "properties": {
+          "email": { "type": "string", "format": "email" },
+          "username": { "type": "string" },
+          "role": { "type": "string", "enum": ["viewer", "analyst", "admin"] },
+          "is_active": { "type": "boolean" }
+        }
+      },
+      "UserOut": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer" },
+          "email": { "type": "string" },
+          "username": { "type": "string" },
+          "role": { "type": "string" },
+          "is_active": { "type": "boolean" },
+          "created_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "RecordCreate": {
+        "type": "object",
+        "required": ["amount", "type", "category", "date"],
+        "properties": {
+          "amount": { "type": "number", "exclusiveMinimum": 0 },
+          "type": { "type": "string", "enum": ["income", "expense"] },
+          "category": { "type": "string" },
+          "date": { "type": "string", "format": "date-time" },
+          "notes": { "type": "string", "nullable": true }
+        }
+      },
+      "RecordUpdate": {
+        "type": "object",
+        "properties": {
+          "amount": { "type": "number", "exclusiveMinimum": 0 },
+          "type": { "type": "string", "enum": ["income", "expense"] },
+          "category": { "type": "string" },
+          "date": { "type": "string", "format": "date-time" },
+          "notes": { "type": "string", "nullable": true }
+        }
+      },
+      "RecordOut": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer" },
+          "amount": { "type": "number" },
+          "type": { "type": "string" },
+          "category": { "type": "string" },
+          "date": { "type": "string", "format": "date-time" },
+          "notes": { "type": "string", "nullable": true },
+          "created_by": { "type": "integer" },
+          "created_at": { "type": "string", "format": "date-time" },
+          "updated_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "PaginatedRecords": {
+        "type": "object",
+        "properties": {
+          "total": { "type": "integer", "description": "Total number of matching records" },
+          "skip": { "type": "integer" },
+          "limit": { "type": "integer" },
+          "records": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/RecordOut" }
+          }
+        }
+      },
+      "CategoryTotal": {
+        "type": "object",
+        "properties": {
+          "category": { "type": "string" },
+          "total": { "type": "number" }
+        }
+      },
+      "MonthlyTrend": {
+        "type": "object",
+        "properties": {
+          "month": { "type": "string", "example": "2024-03" },
+          "income": { "type": "number" },
+          "expense": { "type": "number" },
+          "net": { "type": "number" }
+        }
+      },
+      "DashboardSummary": {
+        "type": "object",
+        "properties": {
+          "total_income": { "type": "number" },
+          "total_expenses": { "type": "number" },
+          "net_balance": { "type": "number" },
+          "category_totals": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/CategoryTotal" }
+          },
+          "recent_activity": {
+            "type": "array",
+            "items": { "type": "object" }
+          },
+          "monthly_trends": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/MonthlyTrend" }
+          }
+        }
+      }
+    }
+  },
+  "tags": [
+    { "name": "auth", "description": "Login and token management" },
+    { "name": "users", "description": "User management — Admin only (except /me)" },
+    { "name": "records", "description": "Financial record CRUD with filtering, search, and pagination" },
+    { "name": "dashboard", "description": "Aggregated analytics for the finance dashboard" },
+    { "name": "health", "description": "API status" }
+  ]
+}
